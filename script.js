@@ -8,7 +8,7 @@ let bannerInitialized = false;
 let bannerRetryTimer = null;
 let bannerRetryDelay = 5000;
 
-// Product ID that MUST match exactly what you type into Google Play Console
+// Product ID that MUST match exactly what you type into Amazon Developer Console
 const REMOVE_ADS_SKU = 'com.ayush.mathsriddle.remove_ads';
 
 // Global tracking variable for Premium Upgrade Status
@@ -56,7 +56,7 @@ function scheduleBannerRetry() {
 async function initCapacitorPlugins() {
   if (!window.Capacitor || !window.Capacitor.Plugins) return;
 
-  const { NativePurchases, AdMob: AdMobPlugin, App } = window.Capacitor.Plugins;
+  const { AmazonIAP, AdMob: AdMobPlugin, App } = window.Capacitor.Plugins;
 
   // Register Android hardware/gesture back button handler
   if (App && typeof App.addListener === 'function') {
@@ -76,22 +76,16 @@ async function initCapacitorPlugins() {
     });
   }
 
-  // Restore existing Google Play purchases via @capgo/native-purchases
-  if (NativePurchases) {
+  // Restore existing Amazon Appstore purchases on startup
+  if (AmazonIAP) {
     try {
-      const { isBillingSupported } = await NativePurchases.isBillingSupported();
-      if (isBillingSupported) {
-        const { purchases } = await NativePurchases.getPurchases({ productType: 'inapp' });
-        const ownsPremium = Array.isArray(purchases) && purchases.some(
-          (p) => (p.productIdentifier || p.productId) === REMOVE_ADS_SKU
-        );
-        if (ownsPremium) {
-          localStorage.setItem('ads_removed', 'true');
-          applyNoAdsStatus();
-        }
+      const { ownedSkus } = await AmazonIAP.getPurchaseUpdates();
+      if (Array.isArray(ownedSkus) && ownedSkus.includes(REMOVE_ADS_SKU)) {
+        localStorage.setItem('ads_removed', 'true');
+        applyNoAdsStatus();
       }
     } catch (iapInitError) {
-      console.error("Google Play billing synchronization delayed:", iapInitError);
+      console.error("Amazon IAP synchronization delayed:", iapInitError);
     }
   }
 
@@ -179,8 +173,8 @@ async function purchaseRemoveAds() {
   playClick();
 
   // If running in standard browser preview environment, simulate purchase
-  if (!window.Capacitor || !window.Capacitor.Plugins || !window.Capacitor.Plugins.NativePurchases) {
-    console.log("Web testing sandbox: Simulating purchase for Google SKU -> " + REMOVE_ADS_SKU);
+  if (!window.Capacitor || !window.Capacitor.Plugins || !window.Capacitor.Plugins.AmazonIAP) {
+    console.log("Web testing sandbox: Simulating purchase for Amazon SKU -> " + REMOVE_ADS_SKU);
     localStorage.setItem('ads_removed', 'true');
     applyNoAdsStatus();
     alert("Sandbox Simulation: Thank You! Ads have been permanently removed.");
@@ -188,34 +182,18 @@ async function purchaseRemoveAds() {
   }
 
   try {
-    const { NativePurchases } = window.Capacitor.Plugins;
-    const { isBillingSupported } = await NativePurchases.isBillingSupported();
-    if (!isBillingSupported) {
-      alert("Google Play Billing is not available on this device.");
-      return;
-    }
+    const { AmazonIAP } = window.Capacitor.Plugins;
+    const result = await AmazonIAP.purchase({ sku: REMOVE_ADS_SKU });
 
-    const { products } = await NativePurchases.getProducts({
-      productIdentifiers: [REMOVE_ADS_SKU],
-      productType: 'inapp'
-    });
-
-    if (products && products.length > 0) {
-      const transaction = await NativePurchases.purchaseProduct({
-        productIdentifier: REMOVE_ADS_SKU,
-        productType: 'inapp'
-      });
-
-      if (transaction && transaction.transactionId) {
-        localStorage.setItem('ads_removed', 'true');
-        applyNoAdsStatus();
-        alert("Thank You! Ads have been permanently removed.");
-      }
+    if (result && result.purchased) {
+      localStorage.setItem('ads_removed', 'true');
+      applyNoAdsStatus();
+      alert("Thank You! Ads have been permanently removed.");
     } else {
-      alert("Billing item profile currently offline. Please try again later.");
+      alert("Transaction declined or canceled.");
     }
   } catch (purchaseException) {
-    console.error("Google Play transaction sequence stopped:", purchaseException);
+    console.error("Amazon IAP transaction sequence stopped:", purchaseException);
     alert("Transaction declined or canceled.");
   }
 }
