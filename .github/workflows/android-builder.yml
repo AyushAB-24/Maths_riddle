@@ -1,4 +1,4 @@
-name: Build Production Android App with Live Ads
+name: Build Production Android App with Amazon IAP & Live Ads
 
 on:
   push:
@@ -30,7 +30,6 @@ jobs:
       run: |
         mkdir -p dist
         cp index.html styles.css script.js dist/
-        # Robust audio check: Handles case differences dynamically
         find . -maxdepth 3 -iname "bg-music.mp3" -exec cp {} dist/bg-music.mp3 \;
         find . -maxdepth 3 -iname "correct-answer.mp3" -exec cp {} dist/correct-answer.mp3 \;
         find . -maxdepth 3 -iname "wrong-answer.mp3" -exec cp {} dist/wrong-answer.mp3 \;
@@ -46,37 +45,181 @@ jobs:
         fi
         npx cap sync android
 
-    - name: Inject AdMob App ID and Billing Permission into Manifest
+    - name: Copy Amazon AppstoreAuthenticationKey.pem (if present)
       run: |
-        MANIFEST="android/app/src/main/AndroidManifest.xml"
-        if [ -f "$MANIFEST" ]; then
-          # Inject AdMob Meta-Data safely right before the closing application tag if missing
-          if ! grep -q "com.google.android.gms.ads.APPLICATION_ID" "$MANIFEST"; then
-            sed -i 's|</application>|    <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-1825832964235064~3094905301"/>\n    </application>|' "$MANIFEST"
-          fi
-
-          # Inject Google Play In-App Purchasing Permission safely right before the opening application tag starts
-          if ! grep -q "com.android.vending.BILLING" "$MANIFEST"; then
-            sed -i 's|<application|<uses-permission android:name="com.android.vending.BILLING"/>\n    <application|' "$MANIFEST"
-          fi
+        if [ -f "AppstoreAuthenticationKey.pem" ]; then
+          mkdir -p android/app/src/main/assets
+          cp AppstoreAuthenticationKey.pem android/app/src/main/assets/AppstoreAuthenticationKey.pem
         fi
 
-    - name: Inject Namespace into build.gradle
+    - name: Add Amazon Appstore SDK & Namespace to build.gradle
       run: |
         GRADLE="android/app/build.gradle"
         if [ -f "$GRADLE" ]; then
           if ! grep -q "namespace" "$GRADLE"; then
             sed -i '/android {/a\    namespace "com.ayush.mathsriddle"' "$GRADLE"
           fi
-        fi
-
-    - name: Update Version to 4.0 (Version Code 4)
-      run: |
-        GRADLE="android/app/build.gradle"
-        if [ -f "$GRADLE" ]; then
+          if ! grep -q "amazon-appstore-sdk" "$GRADLE"; then
+            sed -i "/dependencies {/a\    implementation 'com.amazon.device:amazon-appstore-sdk:3.0.5'" "$GRADLE"
+          fi
           sed -i 's/versionCode [0-9]*/versionCode 4/g' "$GRADLE"
           sed -i 's/versionName "[0-9.]*"/versionName "4.0"/g' "$GRADLE"
         fi
+
+    - name: Inject AdMob App ID and Amazon IAP Receiver into AndroidManifest.xml
+      run: |
+        MANIFEST="android/app/src/main/AndroidManifest.xml"
+        if [ -f "$MANIFEST" ]; then
+          if ! grep -q "com.amazon.sdktestclient" "$MANIFEST"; then
+            sed -i 's|<application|    <queries>\n        <package android:name="com.amazon.sdktestclient" />\n        <package android:name="com.amazon.venezia" />\n    </queries>\n\n    <application|' "$MANIFEST"
+          fi
+
+          if ! grep -q "com.amazon.device.iap.ResponseReceiver" "$MANIFEST"; then
+            sed -i 's|</application>|        <receiver android:name="com.amazon.device.iap.ResponseReceiver" android:exported="true" android:permission="com.amazon.inapp.purchasing.Permission.NOTIFY">\n            <intent-filter>\n                <action android:name="com.amazon.inapp.purchasing.NOTIFY" />\n            </intent-filter>\n        </receiver>\n    </application>|' "$MANIFEST"
+          fi
+
+          if ! grep -q "com.google.android.gms.ads.APPLICATION_ID" "$MANIFEST"; then
+            sed -i 's|</application>|        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-1825832964235064~3094905301"/>\n    </application>|' "$MANIFEST"
+          fi
+        fi
+
+    - name: Create AmazonIAPPlugin.java & Register in MainActivity.java
+      run: |
+        JAVA_DIR="android/app/src/main/java/com/ayush/mathsriddle"
+        mkdir -p "$JAVA_DIR"
+
+        cat << 'EOF' > "$JAVA_DIR/AmazonIAPPlugin.java"
+        package com.ayush.mathsriddle;
+
+        import com.amazon.device.iap.PurchasingListener;
+        import com.amazon.device.iap.PurchasingService;
+        import com.amazon.device.iap.model.FulfillmentResult;
+        import com.amazon.device.iap.model.ProductDataResponse;
+        import com.amazon.device.iap.model.PurchaseResponse;
+        import com.amazon.device.iap.model.PurchaseUpdatesResponse;
+        import com.amazon.device.iap.model.Receipt;
+        import com.amazon.device.iap.model.UserDataResponse;
+        import com.getcapacitor.JSArray;
+        import com.getcapacitor.JSObject;
+        import com.getcapacitor.Plugin;
+        import com.getcapacitor.PluginCall;
+        import com.getcapacitor.PluginMethod;
+        import com.getcapacitor.annotation.CapacitorPlugin;
+        import java.util.HashSet;
+        import java.util.Set;
+
+        @CapacitorPlugin(name = "AmazonIAP")
+        public class AmazonIAPPlugin extends Plugin {
+            private PluginCall pendingPurchaseCall = null;
+            private PluginCall pendingUpdatesCall = null;
+            private final Set<String> ownedSkus = new HashSet<>();
+
+            private final PurchasingListener purchasingListener = new PurchasingListener() {
+                @Override
+                public void onUserDataResponse(UserDataResponse response) {}
+
+                @Override
+                public void onProductDataResponse(ProductDataResponse response) {}
+
+                @Override
+                public void onPurchaseResponse(PurchaseResponse response) {
+                    if (pendingPurchaseCall == null) return;
+                    PluginCall call = pendingPurchaseCall;
+                    pendingPurchaseCall = null;
+
+                    PurchaseResponse.RequestStatus status = response.getRequestStatus();
+                    if (status == PurchaseResponse.RequestStatus.SUCCESSFUL) {
+                        Receipt receipt = response.getReceipt();
+                        if (receipt != null) {
+                            ownedSkus.add(receipt.getSku());
+                            PurchasingService.notifyFulfillment(receipt.getReceiptId(), FulfillmentResult.FULFILLED);
+                        }
+                        JSObject ret = new JSObject();
+                        ret.put("purchased", true);
+                        ret.put("status", "SUCCESSFUL");
+                        call.resolve(ret);
+                    } else if (status == PurchaseResponse.RequestStatus.ALREADY_PURCHASED) {
+                        JSObject ret = new JSObject();
+                        ret.put("purchased", true);
+                        ret.put("status", "ALREADY_PURCHASED");
+                        call.resolve(ret);
+                    } else {
+                        JSObject ret = new JSObject();
+                        ret.put("purchased", false);
+                        ret.put("status", status != null ? status.name() : "FAILED");
+                        call.resolve(ret);
+                    }
+                }
+
+                @Override
+                public void onPurchaseUpdatesResponse(PurchaseUpdatesResponse response) {
+                    if (response.getRequestStatus() == PurchaseUpdatesResponse.RequestStatus.SUCCESSFUL) {
+                        for (Receipt receipt : response.getReceipts()) {
+                            if (!receipt.isCanceled()) {
+                                ownedSkus.add(receipt.getSku());
+                                PurchasingService.notifyFulfillment(receipt.getReceiptId(), FulfillmentResult.FULFILLED);
+                            }
+                        }
+                        if (response.hasMore()) {
+                            PurchasingService.getPurchaseUpdates(false);
+                            return;
+                        }
+                    }
+
+                    if (pendingUpdatesCall != null) {
+                        JSObject ret = new JSObject();
+                        JSArray arr = new JSArray();
+                        for (String sku : ownedSkus) {
+                            arr.put(sku);
+                        }
+                        ret.put("ownedSkus", arr);
+                        pendingUpdatesCall.resolve(ret);
+                        pendingUpdatesCall = null;
+                    }
+                }
+            };
+
+            @Override
+            public void load() {
+                getActivity().runOnUiThread(() ->
+                    PurchasingService.registerListener(getContext().getApplicationContext(), purchasingListener)
+                );
+            }
+
+            @PluginMethod
+            public void purchase(PluginCall call) {
+                String sku = call.getString("sku");
+                if (sku == null || sku.isEmpty()) {
+                    call.reject("Missing SKU");
+                    return;
+                }
+                pendingPurchaseCall = call;
+                getActivity().runOnUiThread(() -> PurchasingService.purchase(sku));
+            }
+
+            @PluginMethod
+            public void getPurchaseUpdates(PluginCall call) {
+                pendingUpdatesCall = call;
+                ownedSkus.clear();
+                getActivity().runOnUiThread(() -> PurchasingService.getPurchaseUpdates(true));
+            }
+        }
+        EOF
+
+        cat << 'EOF' > "$JAVA_DIR/MainActivity.java"
+        package com.ayush.mathsriddle;
+
+        import android.os.Bundle;
+        import com.getcapacitor.BridgeActivity;
+
+        public class MainActivity extends BridgeActivity {
+            @Override
+            public void onCreate(Bundle savedInstanceState) {
+                registerPlugin(AmazonIAPPlugin.class);
+                super.onCreate(savedInstanceState);
+            }
+        }
+        EOF
 
     - name: Compile Debug APK
       run: |
