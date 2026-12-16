@@ -11,7 +11,6 @@
   --text-secondary: #D1D1D1; /* Brighter gray for readability */
   --font-main: 'Poppins', sans-serif;
   --font-mono: 'Roboto Mono', monospace;
-  /* DYNAMIC SIZING: Perfectly proportioned keys for standard mobile screen heights */
   --key-size: min(12vw, 48px);
   --border-radius: 12px;
   --transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
@@ -21,9 +20,9 @@
 .light-theme {
   --bg-dark: #F5F5F5;
   --bg-light: #E0E0E0;
-  --surface: #E8ECEF; 
-  --text-primary: #1A1A1A; 
-  --text-secondary: #4A4A4A; 
+  --surface: #E8ECEF;
+  --text-primary: #1A1A1A;
+  --text-secondary: #4A4A4A;
   --glow-color: rgba(3, 218, 198, 0.7);
 }
 
@@ -55,8 +54,9 @@ body {
   animation: gradientBG 15s ease infinite;
 }
 
-.light-theme body {
+body.light-theme {
   background: linear-gradient(-45deg, #F5F5F5, #E0E0E0, #F5F5F5, #E8ECEF);
+  background-size: 400%;
 }
 
 @keyframes gradientBG {
@@ -72,7 +72,7 @@ body {
   position: relative;
   width: 100%;
   max-width: 440px;
-  height: 100%;
+  height: calc(100% - 56px);
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -80,7 +80,12 @@ body {
   box-sizing: border-box;
   z-index: 10;
   margin-bottom: 56px; /* Spaced out for ads by default */
-  transition: margin-bottom 0.4s ease-out; /* Smooth transition when ads vanish! */
+  transition: margin-bottom 0.4s ease-out, height 0.4s ease-out;
+}
+
+.container.no-ads {
+  height: 100%;
+  margin-bottom: 0;
 }
 
 @keyframes fadeIn {
@@ -88,21 +93,31 @@ body {
 }
 
 /* ==========================================================================
-   SCREEN CONTROLLER: Unified flex flow eliminates massive gaps at the bottom
+   SCREEN CONTROLLER: Scrollable when content exceeds viewport height
    ========================================================================== */
 .screen {
   display: none;
   width: 100%;
+  max-height: 100%;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   flex-direction: column;
   justify-content: center;
   align-items: center;
   box-sizing: border-box;
-  padding-bottom: 0px; /* Reset extreme space padding to eliminate gaps */
+  padding-bottom: 8px;
 }
-  
-.light-theme #levelsScreen,
-.light-theme #settingsScreen {
-  background: var(--surface); 
+
+#levelsScreen,
+#settingsScreen {
+  justify-content: flex-start;
+  padding-top: 12px;
+  padding-bottom: 16px;
+}
+
+body.light-theme #levelsScreen,
+body.light-theme #settingsScreen {
+  background: var(--surface);
   border-radius: var(--border-radius);
   padding: 20px;
 }
@@ -141,7 +156,7 @@ body {
 }
 
 /* ==========================================================================
-   HEADER / LEVEL INDICATOR: Brought down cleanly into viewport
+   HEADER / LEVEL INDICATOR
    ========================================================================== */
 h2 {
   font-size: clamp(20px, 5.2vw, 24px) !important;
@@ -159,7 +174,7 @@ h2 {
   padding: 12px;
   font-size: clamp(13.5px, 3.6vw, 15.5px);
   border-radius: var(--border-radius);
-  margin: 6px auto; /* Tighter margins prevent excessive height footprints */
+  margin: 6px auto;
   display: block;
   width: 100%;
   max-width: 290px;
@@ -169,9 +184,10 @@ h2 {
   font-weight: 500;
   position: relative;
   overflow: hidden;
-  touch-action: manipulation;   
+  touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   user-select: none;
+  flex-shrink: 0;
 }
 
 .btn:disabled {
@@ -182,7 +198,7 @@ h2 {
   opacity: 0.6;
 }
 
-.light-theme .btn:disabled {
+body.light-theme .btn:disabled {
   background: #B0B0B0;
   color: #666;
 }
@@ -222,6 +238,7 @@ h2 {
 
 .btn.secondary {
   background: var(--surface);
+  color: var(--text-primary);
   box-shadow: 0 3px 8px rgba(0, 0, 0, 0.2);
 }
 
@@ -230,13 +247,13 @@ h2 {
   border: 2px solid var(--secondary);
 }
 
-.light-theme .btn.secondary:hover:not(:disabled) {
+body.light-theme .btn.secondary:hover:not(:disabled) {
   background: #D1D5DB;
 }
 
 #riddleScreen {
-  justify-content: center;
-  padding-top: 0;
+  justify-content: flex-start;
+  padding-top: 4px;
 }
 
 /* ==========================================================================
@@ -249,6 +266,7 @@ h2 {
   justify-content: center;
   width: 100%;
   padding: 0 4px;
+  margin: auto 0;
 }
 
 .progress-bar {
@@ -302,7 +320,7 @@ h2 {
   font-family: var(--font-mono);
   font-weight: 500;
   box-shadow: 0 3px 6px rgba(0, 0, 0, 0.15);
-  touch-action: manipulation;   
+  touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   user-select: none;
   cursor: pointer;
@@ -314,17 +332,26 @@ h2 {
   border: 1px solid var(--glow-color);
 }
 
-.keypad button:active {
+.keypad button:active,
+.keypad button.active {
   transform: scale(0.95);
   background: var(--primary-dark);
 }
 
 .keypad button.operator {
   background: var(--primary);
+  color: #FFFFFF;
 }
 
 .keypad button.operator:hover {
   background: var(--primary-dark);
+}
+
+.keypad button.submit-full {
+  grid-column: span 3;
+  font-family: var(--font-main);
+  font-weight: 600;
+  letter-spacing: 0.5px;
 }
 
 .answer-box {
@@ -415,6 +442,7 @@ h2 {
   box-shadow: 0 3px 6px rgba(0, 0, 0, 0.15);
   position: relative;
   overflow: hidden;
+  cursor: pointer;
 }
 
 .level-btn.completed {
@@ -444,7 +472,7 @@ h2 {
   background: #333;
 }
 
-.light-theme .level-btn:disabled {
+body.light-theme .level-btn:disabled {
   background: #B0B0B0;
 }
 
@@ -475,6 +503,7 @@ h2 {
   box-shadow: 0 3px 8px rgba(0, 0, 0, 0.15);
   width: 100%;
   max-width: 360px;
+  flex-shrink: 0;
 }
 
 .toggle-container label {
@@ -490,6 +519,7 @@ h2 {
   display: inline-block;
   width: 42px;
   height: 22px;
+  flex-shrink: 0;
 }
 
 .switch input {
@@ -510,7 +540,7 @@ h2 {
   border-radius: 34px;
 }
 
-.light-theme .slider {
+body.light-theme .slider {
   background-color: #B0B0B0;
 }
 
@@ -570,7 +600,7 @@ canvas#confetti-canvas {
   animation: splashFade 2s ease-out forwards;
 }
 
-.light-theme #splash {
+body.light-theme #splash {
   background: linear-gradient(135deg, #F5F5F5, #E0E0E0);
 }
 
@@ -622,6 +652,7 @@ canvas#confetti-canvas {
   width: 100%;
   max-width: 360px;
   text-align: left;
+  flex-shrink: 0;
 }
 
 .achievements h3 {
@@ -659,13 +690,18 @@ canvas#confetti-canvas {
   justify-content: center;
 }
 
-.light-theme .modal {
+body.light-theme .modal {
   background: rgba(0, 0, 0, 0.6);
 }
 
 .modal.active {
   display: flex;
   animation: modalFadeIn 0.3s ease-out;
+}
+
+@keyframes modalFadeIn {
+  from { opacity: 0; transform: scale(0.95); }
+  to { opacity: 1; transform: scale(1); }
 }
 
 .modal-content {
@@ -715,7 +751,7 @@ canvas#confetti-canvas {
   justify-content: center;
 }
 
-.light-theme .popup {
+body.light-theme .popup {
   background: rgba(0, 0, 0, 0.6);
 }
 
