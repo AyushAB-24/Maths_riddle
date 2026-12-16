@@ -8,9 +8,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Roboto+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
-  </head>
+</head>
 <body>
-  
+
   <canvas id="particle-canvas"></canvas>
   <div id="splash">
     <div class="logo">🧠</div>
@@ -54,10 +54,10 @@
       <div class="toggle-container" id="remove-ads-wrapper">
         <label style="display: flex; flex-direction: column; align-items: flex-start; gap: 2px;">
           <span style="font-weight: 600;">Premium Version</span>
-          <span style="font-size: 10px; color: var(--text-secondary);">Permanently disable all banners</span>
+          <span style="font-size: 10px; color: var(--text-secondary);">Permanently disable all ads</span>
         </label>
-        <button id="remove-ads-btn" class="btn" onclick="purchaseRemoveAds()" style="margin: 0; width: auto; padding: 6px 12px; font-size: 12px; background: var(--secondary); color: var(--bg-dark); font-weight: 600;">
-        🚫 Remove Ads
+        <button id="remove-ads-btn" class="btn" style="margin: 0; width: auto; padding: 6px 12px; font-size: 12px; background: var(--secondary); color: var(--bg-dark); font-weight: 600;">
+          🚫 Remove Ads
         </button>
       </div>
       <div class="achievements">
@@ -95,9 +95,10 @@
           <button data-number="7">7</button>
           <button data-number="8">8</button>
           <button data-number="9">9</button>
-          <button id="clearBtn" class="operator">C</button>
+          <button id="clearBtn" class="operator" aria-label="Clear">C</button>
           <button data-number="0">0</button>
-          <button id="submitBtn" class="operator">✓</button>
+          <button id="backspaceBtn" class="operator" aria-label="Backspace">⌫</button>
+          <button id="submitBtn" class="operator submit-full">✓ Submit</button>
         </div>
         <button id="hintBtn" class="btn secondary">Hint</button>
         <button id="solutionBtn" class="btn secondary">Solution</button>
@@ -131,15 +132,10 @@
     </div>
   </div>
 
+  <!-- Local audio files bundled in dist/ (UI SFX synthesized offline via Web Audio API) -->
   <audio id="bgMusic" loop src="bg-music.mp3"></audio>
   <audio id="correctSound" src="correct-answer.mp3"></audio>
   <audio id="wrongSound" src="wrong-answer.mp3"></audio>
-  <audio id="clickSound" src="https://cdn.pixabay.com/download/audio/2024/04/22/audio_0b2b7c1e74.mp3"></audio>
-  <audio id="levelCompleteSound" src="https://cdn.pixabay.com/download/audio/2023/12/27/audio_2c3f2b3c25.mp3"></audio>
-  <audio id="hintSound" src="https://cdn.pixabay.com/download/audio/2022/03/10/audio_8d0a2f1391.mp3"></audio>
-  <audio id="solutionSound" src="https://cdn.pixabay.com/download/audio/2022/03/10/audio_8d0a2f1391.mp3"></audio>
-  <audio id="screenTransitionSound" src="https://cdn.pixabay.com/download/audio/2024/04/22/audio_0b2b7c1e74.mp3"></audio>
-  <audio id="buttonHoverSound" src="https://cdn.pixabay.com/download/audio/2022/03/10/audio_8d0a2f1391.mp3"></audio>
 
   <script src="script.js"></script>
 </body>
