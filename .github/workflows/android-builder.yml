@@ -54,7 +54,7 @@ jobs:
           if ! grep -q "com.google.android.gms.ads.APPLICATION_ID" "$MANIFEST"; then
             sed -i 's|</application>|    <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-1825832964235064~3094905301"/>\n    </application>|' "$MANIFEST"
           fi
-          
+
           # Inject Google Play In-App Purchasing Permission safely right before the opening application tag starts
           if ! grep -q "com.android.vending.BILLING" "$MANIFEST"; then
             sed -i 's|<application|<uses-permission android:name="com.android.vending.BILLING"/>\n    <application|' "$MANIFEST"
