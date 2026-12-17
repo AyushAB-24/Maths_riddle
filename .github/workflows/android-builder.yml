@@ -1,9 +1,8 @@
-name: Build Signed Google Play AAB (Remove Ads & Live Ads)
+name: Build Signed Release Android App with Amazon IAP & Live Ads
 
 on:
   push:
-    branches: [ google-play ]
-  workflow_dispatch:
+    branches: [ main ]
 
 jobs:
   build:
@@ -46,7 +45,168 @@ jobs:
         fi
         npx cap sync android
 
-    - name: Inject AdMob App ID and Billing Permission into Manifest
+    - name: Copy Amazon Appstore Authentication Key
+      run: |
+        mkdir -p android/app/src/main/assets
+        if [ -f "AppstoreAuthenticationKey.pem" ]; then
+          cp AppstoreAuthenticationKey.pem android/app/src/main/assets/AppstoreAuthenticationKey.pem
+        else
+          echo "ERROR: AppstoreAuthenticationKey.pem not found in repo root!"
+          exit 1
+        fi
+
+    - name: Add Amazon IAP Native Plugin & Register in MainActivity
+      run: |
+        JAVA_DIR="android/app/src/main/java/com/ayush/mathsriddle"
+        mkdir -p "$JAVA_DIR"
+
+        cat << 'EOF' > "$JAVA_DIR/AmazonIAPPlugin.java"
+        package com.ayush.mathsriddle;
+
+        import com.amazon.device.iap.PurchasingListener;
+        import com.amazon.device.iap.PurchasingService;
+        import com.amazon.device.iap.model.Product;
+        import com.amazon.device.iap.model.ProductDataResponse;
+        import com.amazon.device.iap.model.PurchaseResponse;
+        import com.amazon.device.iap.model.PurchaseUpdatesResponse;
+        import com.amazon.device.iap.model.Receipt;
+        import com.amazon.device.iap.model.UserDataResponse;
+        import com.getcapacitor.JSArray;
+        import com.getcapacitor.JSObject;
+        import com.getcapacitor.Plugin;
+        import com.getcapacitor.PluginCall;
+        import com.getcapacitor.PluginMethod;
+        import com.getcapacitor.annotation.CapacitorPlugin;
+
+        import java.util.HashSet;
+        import java.util.Map;
+        import java.util.Set;
+
+        @CapacitorPlugin(name = "AmazonIAP")
+        public class AmazonIAPPlugin extends Plugin implements PurchasingListener {
+            private PluginCall pendingProductCall;
+            private PluginCall pendingPurchaseCall;
+            private PluginCall pendingRestoreCall;
+
+            @Override
+            public void load() {
+                PurchasingService.registerListener(getContext(), this);
+            }
+
+            @PluginMethod
+            public void getProducts(PluginCall call) {
+                String sku = call.getString("sku", "com.ayush.mathsriddle.remove_ads");
+                pendingProductCall = call;
+                Set<String> skus = new HashSet<>();
+                skus.add(sku);
+                PurchasingService.getProductData(skus);
+            }
+
+            @PluginMethod
+            public void purchase(PluginCall call) {
+                String sku = call.getString("sku", "com.ayush.mathsriddle.remove_ads");
+                pendingPurchaseCall = call;
+                PurchasingService.purchase(sku);
+            }
+
+            @PluginMethod
+            public void restorePurchases(PluginCall call) {
+                pendingRestoreCall = call;
+                PurchasingService.getPurchaseUpdates(true);
+            }
+
+            @Override
+            public void onUserDataResponse(UserDataResponse response) {
+                // Handled automatically by SDK
+            }
+
+            @Override
+            public void onProductDataResponse(ProductDataResponse response) {
+                if (pendingProductCall == null) return;
+                PluginCall call = pendingProductCall;
+                pendingProductCall = null;
+
+                if (response.getRequestStatus() == ProductDataResponse.RequestStatus.SUCCESSFUL) {
+                    JSObject result = new JSObject();
+                    Map<String, Product> productData = response.getProductData();
+                    for (Map.Entry<String, Product> entry : productData.entrySet()) {
+                        Product p = entry.getValue();
+                        JSObject item = new JSObject();
+                        item.put("sku", p.getSku());
+                        item.put("title", p.getTitle());
+                        item.put("price", p.getPrice());
+                        result.put(entry.getKey(), item);
+                    }
+                    call.resolve(result);
+                } else {
+                    call.reject("Failed to fetch Amazon product data: " + response.getRequestStatus());
+                }
+            }
+
+            @Override
+            public void onPurchaseResponse(PurchaseResponse response) {
+                if (pendingPurchaseCall == null) return;
+                PluginCall call = pendingPurchaseCall;
+                pendingPurchaseCall = null;
+
+                PurchaseResponse.RequestStatus status = response.getRequestStatus();
+                if (status == PurchaseResponse.RequestStatus.SUCCESSFUL || status == PurchaseResponse.RequestStatus.ALREADY_PURCHASED) {
+                    JSObject result = new JSObject();
+                    result.put("purchased", true);
+                    if (response.getReceipt() != null) {
+                        result.put("receiptId", response.getReceipt().getReceiptId());
+                        result.put("sku", response.getReceipt().getSku());
+                    }
+                    call.resolve(result);
+                } else {
+                    call.reject("Purchase not completed: " + status);
+                }
+            }
+
+            @Override
+            public void onPurchaseUpdatesResponse(PurchaseUpdatesResponse response) {
+                if (pendingRestoreCall == null) return;
+                PluginCall call = pendingRestoreCall;
+                pendingRestoreCall = null;
+
+                if (response.getRequestStatus() == PurchaseUpdatesResponse.RequestStatus.SUCCESSFUL) {
+                    boolean hasRemoveAds = false;
+                    JSArray skus = new JSArray();
+                    for (Receipt receipt : response.getReceipts()) {
+                        if (!receipt.isCanceled()) {
+                            skus.put(receipt.getSku());
+                            if ("com.ayush.mathsriddle.remove_ads".equals(receipt.getSku())) {
+                                hasRemoveAds = true;
+                            }
+                        }
+                    }
+                    JSObject result = new JSObject();
+                    result.put("restored", hasRemoveAds);
+                    result.put("skus", skus);
+                    call.resolve(result);
+                } else {
+                    call.reject("Failed to restore purchases: " + response.getRequestStatus());
+                }
+            }
+        }
+        EOF
+
+        cat << 'EOF' > "$JAVA_DIR/MainActivity.java"
+        package com.ayush.mathsriddle;
+
+        import android.os.Bundle;
+        import com.getcapacitor.BridgeActivity;
+
+        public class MainActivity extends BridgeActivity {
+            @Override
+            public void onCreate(Bundle savedInstanceState) {
+                registerPlugin(AmazonIAPPlugin.class);
+                super.onCreate(savedInstanceState);
+            }
+        }
+        EOF
+
+    - name: Inject AdMob, Amazon Queries, and ResponseReceiver into Manifest
       run: |
         python3 - << 'EOF'
         manifest_path = "android/app/src/main/AndroidManifest.xml"
@@ -57,26 +217,24 @@ jobs:
             admob_meta = '    <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-1825832964235064~3094905301"/>\n    </application>'
             content = content.replace("</application>", admob_meta, 1)
 
-        if "com.android.vending.BILLING" not in content:
-            billing_perm = '<uses-permission android:name="com.android.vending.BILLING"/>\n    <application'
-            content = content.replace("<application", billing_perm, 1)
+        if "com.amazon.device.iap.ResponseReceiver" not in content:
+            receiver_xml = '''    <receiver android:name="com.amazon.device.iap.ResponseReceiver" android:exported="true" android:permission="com.amazon.inapp.purchasing.Permission.NOTIFY">
+                <intent-filter>
+                    <action android:name="com.amazon.inapp.purchasing.NOTIFY"/>
+                </intent-filter>
+            </receiver>
+        </application>'''
+            content = content.replace("</application>", receiver_xml, 1)
+
+        if "com.amazon.venezia" not in content:
+            queries_xml = '''<queries>
+            <package android:name="com.amazon.sdktestclient"/>
+            <package android:name="com.amazon.venezia"/>
+        </queries>
+        <application'''
+            content = content.replace("<application", queries_xml, 1)
 
         with open(manifest_path, "w", encoding="utf-8") as f:
-            f.write(content)
-        EOF
-
-    - name: Set Android SDK Levels to API 36 (Google Play Requirement)
-      run: |
-        python3 - << 'EOF'
-        import re
-        vars_path = "android/variables.gradle"
-        with open(vars_path, "r", encoding="utf-8") as f:
-            content = f.read()
-
-        content = re.sub(r'compileSdkVersion\s*=\s*\d+', 'compileSdkVersion = 36', content)
-        content = re.sub(r'targetSdkVersion\s*=\s*\d+', 'targetSdkVersion = 36', content)
-
-        with open(vars_path, "w", encoding="utf-8") as f:
             f.write(content)
         EOF
 
@@ -84,10 +242,11 @@ jobs:
       run: |
         echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > android/app/release-keystore.jks
 
-    - name: Configure Gradle (Version 1.0 / Code 1 & Release Signing)
+    - name: Configure Gradle (Amazon SDK, Version 4.1 / Code 5, Release Signing)
       run: |
         python3 - << 'EOF'
         import re
+
         gradle_path = "android/app/build.gradle"
         with open(gradle_path, "r", encoding="utf-8") as f:
             content = f.read()
@@ -95,8 +254,15 @@ jobs:
         if "namespace" not in content:
             content = content.replace('android {', 'android {\n    namespace "com.ayush.mathsriddle"', 1)
 
-        content = re.sub(r'versionCode\s+\d+', 'versionCode 1', content)
-        content = re.sub(r'versionName\s+"[^"]*"', 'versionName "1.0"', content)
+        content = re.sub(r'versionCode\s+\d+', 'versionCode 5', content)
+        content = re.sub(r'versionName\s+"[^"]*"', 'versionName "4.1"', content)
+
+        if "amazon-appstore-sdk" not in content:
+            content = content.replace(
+                "dependencies {",
+                "dependencies {\n    implementation 'com.amazon.device:amazon-appstore-sdk:3.0.5'",
+                1
+            )
 
         signing_block = '''
             signingConfigs {
@@ -123,7 +289,7 @@ jobs:
             f.write(content)
         EOF
 
-    - name: Build Signed Release AAB
+    - name: Compile Signed Release APK
       env:
         KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
@@ -131,10 +297,10 @@ jobs:
       run: |
         cd android
         chmod +x gradlew
-        ./gradlew bundleRelease
+        ./gradlew assembleRelease
 
-    - name: Upload Signed AAB Artifact
+    - name: Upload Signed Release APK
       uses: actions/upload-artifact@v4
       with:
-        name: math-riddles-play-store-v1
-        path: android/app/build/outputs/bundle/release/app-release.aab
+        name: math-riddles-amazon-release-v4.1
+        path: android/app/build/outputs/apk/release/app-release.apk
